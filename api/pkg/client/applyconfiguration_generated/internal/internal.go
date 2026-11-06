@@ -394,6 +394,18 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         namedType: com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerSpec
       default: {}
+- name: com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerServiceAdvertisement
+  map:
+    fields:
+    - name: clusterIPs
+      type:
+        scalar: string
+    - name: externalIPs
+      type:
+        scalar: string
+    - name: loadBalancerIPs
+      type:
+        scalar: string
 - name: com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerSpec
   map:
     fields:
@@ -448,6 +460,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: reversePeering
       type:
         scalar: string
+    - name: serviceAdvertisement
+      type:
+        namedType: com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerServiceAdvertisement
     - name: sourceAddress
       type:
         scalar: string

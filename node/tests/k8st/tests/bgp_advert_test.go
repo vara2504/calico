@@ -207,6 +207,7 @@ func TestBGPAdvert(t *testing.T) {
 	t.Run("loadbalancer_ip_advertisement", env.testLoadBalancerIPAdvertisement)
 	t.Run("many_services", env.testManyServices)
 	t.Run("bgp_filter_ip_advertisement", env.testBGPFilterIPAdvertisement)
+	t.Run("service_advertisement_scope", env.testServiceAdvertisementScope)
 }
 
 // TestBGPAdvertRR exercises service-IP advertisement under a route-reflector
@@ -665,6 +666,43 @@ func (e *bgpAdvertEnv) testBGPFilterIPAdvertisement(t *testing.T) {
 	e.assertRouteNotContains(t, "10.96.0.0/12")
 }
 
+func (e *bgpAdvertEnv) testServiceAdvertisementScope(t *testing.T) {
+	defer utils.CollectDiagsOnFailure(t)()
+	e.startTest(t)
+
+	e.setBGPConfig(t, v3.BGPConfigurationSpec{
+		ServiceClusterIPs:      []v3.ServiceClusterIPBlock{{CIDR: "10.96.0.0/12"}},
+		ServiceLoadBalancerIPs: []v3.ServiceLoadBalancerIPBlock{{CIDR: "80.15.0.0/24"}},
+	})
+	e.assertRouteContains(t, "10.96.0.0/12")
+	e.assertRouteContains(t, "80.15.0.0/24")
+
+	// A Local service's clusterIP is advertised as a /32 inside the range, so it
+	// must disappear along with the range.
+	localSvc := "nginx-local"
+	utils.Deploy(t, utils.NginxImage, localSvc, e.ns, 80, utils.DeployOptions{})
+	utils.WaitUntilExists(t, localSvc, "svc", e.ns)
+	localSvcIP := utils.GetSvcClusterIP(t, localSvc, e.ns)
+	utils.WaitForDeployment(t, localSvc, e.ns)
+	e.assertRouteContains(t, localSvcIP)
+
+	// Withhold only the cluster IP range from the external peer.
+	setPeerServiceAdvertisement(t, e.cli, extPeerName, &v3.BGPPeerServiceAdvertisement{
+		ClusterIPs: v3.ServiceAdvertisementDisabled,
+	})
+	t.Cleanup(func() { setPeerServiceAdvertisement(t, e.cli, extPeerName, nil) })
+
+	e.assertRouteNotContains(t, "10.96.0.0/12")
+	e.assertRouteNotContains(t, localSvcIP)
+	e.assertRouteContains(t, "80.15.0.0/24")
+
+	// Re-enabling restores the routes without touching the LB range.
+	setPeerServiceAdvertisement(t, e.cli, extPeerName, nil)
+	e.assertRouteContains(t, "10.96.0.0/12")
+	e.assertRouteContains(t, localSvcIP)
+	e.assertRouteContains(t, "80.15.0.0/24")
+}
+
 // ----------------------------------------------------------------------------
 // TestBGPAdvertRR subtests.
 
@@ -876,6 +914,20 @@ func setPeerFilters(t *testing.T, cli ctrlclient.Client, name string, filters []
 		peer.Spec.Filters = filters
 		return cli.Update(ctx, peer)
 	}, "20s", "1s").Should(Succeed(), "setting filters %v on BGPPeer %s", filters, name)
+}
+
+func setPeerServiceAdvertisement(t *testing.T, cli ctrlclient.Client, name string, sa *v3.BGPPeerServiceAdvertisement) {
+	t.Helper()
+	g := NewWithT(t)
+	ctx := context.Background()
+	g.Eventually(func() error {
+		peer := &v3.BGPPeer{}
+		if err := cli.Get(ctx, ctrlclient.ObjectKey{Name: name}, peer); err != nil {
+			return err
+		}
+		peer.Spec.ServiceAdvertisement = sa
+		return cli.Update(ctx, peer)
+	}, "20s", "1s").Should(Succeed(), "setting serviceAdvertisement on BGPPeer %s", name)
 }
 
 // labelNode sets a label on a node (overwriting any existing value).

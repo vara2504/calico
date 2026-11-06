@@ -84,6 +84,7 @@ func (c *client) GetBirdBGPConfig(ipVersion int) (*types.BirdBGPConfig, error) {
 		Peers:           make([]types.BirdBGPPeer, 0),
 		Filters:         make(map[string]string),
 		Communities:     make([]types.CommunityRule, 0),
+		ClusterIPs:      getServiceClusterIPs(pc.globalBGPConfig),
 		ExternalIPs:     getServiceExternalIPs(pc.globalBGPConfig),
 		LoadBalancerIPs: getServiceLoadBalancerIPs(pc.globalBGPConfig),
 	}
@@ -417,6 +418,7 @@ func (c *client) processMeshPeers(pc *processorContext, config *types.BirdBGPCon
 		)
 		peer.ExportFilter = c.buildExportFilter(
 			nil,
+			nil,
 			peer.ASNumber,
 			config.ASNumber,
 			ipVersion,
@@ -576,6 +578,7 @@ func (c *client) buildPeerFromData(peer *backends.BGPPeer, prefix string, config
 	)
 	result.ExportFilter = c.buildExportFilter(
 		peer.Filters,
+		suppressedServiceCIDRs(peer.ServiceAdvertisement, config, ipVersion),
 		result.ASNumber,
 		effectiveNodeAS,
 		ipVersion,
@@ -750,6 +753,7 @@ func (c *client) buildImportFilter(
 // buildExportFilter builds the export filter block
 func (c *client) buildExportFilter(
 	filters []string,
+	rejectCIDRs []string,
 	peerAS, nodeAS string,
 	ipVersion, normalRoutePriority int,
 ) string {
@@ -799,6 +803,12 @@ func (c *client) buildExportFilter(
 
 	sameAS := peerAS == nodeAS
 
+	// Rejects come before the BGPFilters so that a peer's serviceAdvertisement
+	// setting cannot be undone by a filter that accepts the range.
+	for _, cidr := range rejectCIDRs {
+		filterLines = append(filterLines, fmt.Sprintf("if ( net ~ %s ) then { reject; }", cidr))
+	}
+
 	// Process BGP filters
 	for _, filterName := range filters {
 		filterKey := fmt.Sprintf("/calico/resources/v3/projectcalico.org/bgpfilters/%s", filterName)
@@ -823,6 +833,33 @@ func (c *client) buildExportFilter(
 	filterLines = append(filterLines, "reject;")
 
 	return strings.Join(filterLines, "\n    ")
+}
+
+// suppressedServiceCIDRs returns the Service IP ranges of the given IP version that the
+// peer's serviceAdvertisement setting withholds from it.
+func suppressedServiceCIDRs(sa *v3.BGPPeerServiceAdvertisement, config *types.BirdBGPConfig, ipVersion int) []string {
+	if sa == nil {
+		return nil
+	}
+	var cidrs []string
+	for _, rangeType := range []struct {
+		mode  v3.ServiceAdvertisementMode
+		cidrs []string
+	}{
+		{sa.ClusterIPs, config.ClusterIPs},
+		{sa.ExternalIPs, config.ExternalIPs},
+		{sa.LoadBalancerIPs, config.LoadBalancerIPs},
+	} {
+		if rangeType.mode != v3.ServiceAdvertisementDisabled {
+			continue
+		}
+		for _, cidr := range rangeType.cidrs {
+			if (ipVersion == 6) == strings.Contains(cidr, ":") {
+				cidrs = append(cidrs, cidr)
+			}
+		}
+	}
+	return cidrs
 }
 
 // getNodeOrGlobalValue attempts to get a value from a node-specific key first,

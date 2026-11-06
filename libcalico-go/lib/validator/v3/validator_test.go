@@ -2473,6 +2473,15 @@ func init() {
 
 		// (API) BGPPeerSpec
 		Entry("should accept valid BGPPeerSpec", api.BGPPeerSpec{PeerIP: ipv4_1}, true),
+		Entry("should accept BGPPeerSpec with serviceAdvertisement",
+			api.BGPPeerSpec{PeerIP: ipv4_1, ServiceAdvertisement: &api.BGPPeerServiceAdvertisement{
+				ClusterIPs:      api.ServiceAdvertisementDisabled,
+				LoadBalancerIPs: api.ServiceAdvertisementEnabled,
+			}}, true),
+		Entry("should reject BGPPeerSpec with invalid serviceAdvertisement mode",
+			api.BGPPeerSpec{PeerIP: ipv4_1, ServiceAdvertisement: &api.BGPPeerServiceAdvertisement{
+				ClusterIPs: "Sometimes",
+			}}, false),
 		Entry("should reject invalid BGPPeerSpec (IPv4)", api.BGPPeerSpec{PeerIP: bad_ipv4_1}, false),
 		Entry("should reject invalid BGPPeerSpec (IPv6)", api.BGPPeerSpec{PeerIP: bad_ipv6_1}, false),
 		Entry("should reject BGPPeerSpec with both Node and NodeSelector",

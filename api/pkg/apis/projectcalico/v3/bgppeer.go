@@ -161,6 +161,13 @@ type BGPPeerSpec struct {
 	// +listType=atomic
 	Filters []string `json:"filters,omitempty" validate:"omitempty,dive,name"`
 
+	// ServiceAdvertisement selects which of the Service IP ranges configured on the default
+	// BGPConfiguration are advertised to this peer. Each range type defaults to Enabled.
+	// A Disabled range type is never advertised to this peer, even if a BGPFilter on the
+	// peer accepts it.
+	// +optional
+	ServiceAdvertisement *BGPPeerServiceAdvertisement `json:"serviceAdvertisement,omitempty" validate:"omitempty"`
+
 	// Selector for the local workload that the node should peer with. When this is set, the peerSelector and peerIP fields must be empty,
 	// and the ASNumber must not be empty.
 	// +optional
@@ -196,6 +203,30 @@ const (
 	NextHopModeAuto BindMode = "Auto"
 	NextHopModeSelf BindMode = "Self"
 	NextHopModeKeep BindMode = "Keep"
+)
+
+// BGPPeerServiceAdvertisement controls, per Service IP range type, whether the ranges from
+// the default BGPConfiguration are advertised to a peer.
+type BGPPeerServiceAdvertisement struct {
+	// ClusterIPs controls advertisement of the serviceClusterIPs ranges. [Default: Enabled]
+	// +optional
+	ClusterIPs ServiceAdvertisementMode `json:"clusterIPs,omitempty" validate:"omitempty,oneof=Enabled Disabled"`
+
+	// ExternalIPs controls advertisement of the serviceExternalIPs ranges. [Default: Enabled]
+	// +optional
+	ExternalIPs ServiceAdvertisementMode `json:"externalIPs,omitempty" validate:"omitempty,oneof=Enabled Disabled"`
+
+	// LoadBalancerIPs controls advertisement of the serviceLoadBalancerIPs ranges. [Default: Enabled]
+	// +optional
+	LoadBalancerIPs ServiceAdvertisementMode `json:"loadBalancerIPs,omitempty" validate:"omitempty,oneof=Enabled Disabled"`
+}
+
+// +kubebuilder:validation:Enum=Enabled;Disabled
+type ServiceAdvertisementMode string
+
+const (
+	ServiceAdvertisementEnabled  ServiceAdvertisementMode = "Enabled"
+	ServiceAdvertisementDisabled ServiceAdvertisementMode = "Disabled"
 )
 
 // +kubebuilder:validation:Enum=Auto;Manual

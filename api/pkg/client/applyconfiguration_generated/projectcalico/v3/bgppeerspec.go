@@ -79,6 +79,11 @@ type BGPPeerSpecApplyConfiguration struct {
 	ReachableBy *string `json:"reachableBy,omitempty"`
 	// The ordered set of BGPFilters applied on this BGP peer.
 	Filters []string `json:"filters,omitempty"`
+	// ServiceAdvertisement selects which of the Service IP ranges configured on the default
+	// BGPConfiguration are advertised to this peer. Each range type defaults to Enabled.
+	// A Disabled range type is never advertised to this peer, even if a BGPFilter on the
+	// peer accepts it.
+	ServiceAdvertisement *BGPPeerServiceAdvertisementApplyConfiguration `json:"serviceAdvertisement,omitempty"`
 	// Selector for the local workload that the node should peer with. When this is set, the peerSelector and peerIP fields must be empty,
 	// and the ASNumber must not be empty.
 	LocalWorkloadSelector *string `json:"localWorkloadSelector,omitempty"`
@@ -222,6 +227,14 @@ func (b *BGPPeerSpecApplyConfiguration) WithFilters(values ...string) *BGPPeerSp
 	for i := range values {
 		b.Filters = append(b.Filters, values[i])
 	}
+	return b
+}
+
+// WithServiceAdvertisement sets the ServiceAdvertisement field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ServiceAdvertisement field is set to the value of the last call.
+func (b *BGPPeerSpecApplyConfiguration) WithServiceAdvertisement(value *BGPPeerServiceAdvertisementApplyConfiguration) *BGPPeerSpecApplyConfiguration {
+	b.ServiceAdvertisement = value
 	return b
 }
 

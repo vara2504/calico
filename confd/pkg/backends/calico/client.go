@@ -643,18 +643,19 @@ func (c *client) updatePeersV1() {
 
 				keepOriginalNextHop, nextHopMode := getNextHopMode(v3res)
 				peers = append(peers, &backends.BGPPeer{
-					PeerIP:          *ip,
-					ASNum:           v3res.Spec.ASNumber,
-					LocalASNum:      localASN,
-					SourceAddr:      string(v3res.Spec.SourceAddress),
-					Port:            port,
-					KeepNextHop:     keepOriginalNextHop,
-					NextHopMode:     nextHopMode,
-					CalicoNode:      isCalicoNode,
-					TTLSecurity:     ttlSecurityHopCount,
-					Filters:         v3res.Spec.Filters,
-					NumAllowLocalAS: numLocalAS,
-					ReachableBy:     reachableBy,
+					PeerIP:               *ip,
+					ASNum:                v3res.Spec.ASNumber,
+					LocalASNum:           localASN,
+					SourceAddr:           string(v3res.Spec.SourceAddress),
+					Port:                 port,
+					KeepNextHop:          keepOriginalNextHop,
+					NextHopMode:          nextHopMode,
+					CalicoNode:           isCalicoNode,
+					TTLSecurity:          ttlSecurityHopCount,
+					Filters:              v3res.Spec.Filters,
+					NumAllowLocalAS:      numLocalAS,
+					ReachableBy:          reachableBy,
+					ServiceAdvertisement: v3res.Spec.ServiceAdvertisement,
 				})
 
 				c.setPeerConfigFieldsFromV3Resource(peers, v3res)
@@ -881,6 +882,7 @@ func (c *client) localBGPPeerDataAsBGPPeers(localBGPPeerData localBGPPeerData, v
 		}
 		peer.PeerIP = *ip
 		peer.Filters = v3Peer.Spec.Filters
+		peer.ServiceAdvertisement = v3Peer.Spec.ServiceAdvertisement
 		peer.ASNum = v3Peer.Spec.ASNumber
 		peer.SourceAddr = "None"
 		peer.PassiveMode = true
@@ -917,6 +919,7 @@ func (c *client) nodeAsBGPPeers(nodeName string, v4 bool, v6 bool, v3Peer *apiv3
 		}
 
 		peer.Filters = v3Peer.Spec.Filters
+		peer.ServiceAdvertisement = v3Peer.Spec.ServiceAdvertisement
 
 		if v3Peer.Spec.ReachableBy != "" {
 			peer.ReachableBy = v3Peer.Spec.ReachableBy

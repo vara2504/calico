@@ -1,0 +1,74 @@
+kind: BGPConfiguration
+apiVersion: projectcalico.org/v3
+metadata:
+  name: default
+spec:
+  nodeToNodeMeshEnabled: false
+  serviceClusterIPs:
+    - cidr: 10.96.0.0/12
+    - cidr: fd00:10:96::/112
+  serviceExternalIPs:
+    - cidr: 203.0.113.0/24
+  serviceLoadBalancerIPs:
+    - cidr: 198.51.100.0/24
+---
+kind: Node
+apiVersion: projectcalico.org/v3
+metadata:
+  name: kube-master
+spec:
+  bgp:
+    ipv4Address: 10.192.0.2/16
+    ipv6Address: "2001::102/64"
+---
+kind: Node
+apiVersion: projectcalico.org/v3
+metadata:
+  name: kube-node-1
+spec:
+  bgp:
+    ipv4Address: 10.192.0.3/16
+    ipv6Address: "2001::103/64"
+---
+kind: Node
+apiVersion: projectcalico.org/v3
+metadata:
+  name: kube-node-2
+spec:
+  bgp:
+    ipv4Address: 10.192.0.4/16
+    ipv6Address: "2001::104/64"
+---
+kind: BGPPeer
+apiVersion: projectcalico.org/v3
+metadata:
+  name: scoped-peer-v4
+spec:
+  node: kube-master
+  peerIP: 10.192.0.3
+  asNumber: 64517
+  serviceAdvertisement:
+    clusterIPs: Disabled
+    loadBalancerIPs: Disabled
+---
+kind: BGPPeer
+apiVersion: projectcalico.org/v3
+metadata:
+  name: scoped-peer-v6
+spec:
+  node: kube-master
+  peerIP: 2001::103
+  asNumber: 64517
+  serviceAdvertisement:
+    clusterIPs: Disabled
+---
+kind: BGPPeer
+apiVersion: projectcalico.org/v3
+metadata:
+  name: unscoped-peer-v4
+spec:
+  node: kube-master
+  peerIP: 10.192.0.4
+  asNumber: 64517
+  serviceAdvertisement:
+    externalIPs: Enabled

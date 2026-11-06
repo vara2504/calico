@@ -54,6 +54,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &projectcalicov3.BGPPasswordApplyConfiguration{}
 	case v3.SchemeGroupVersion.WithKind("BGPPeer"):
 		return &projectcalicov3.BGPPeerApplyConfiguration{}
+	case v3.SchemeGroupVersion.WithKind("BGPPeerServiceAdvertisement"):
+		return &projectcalicov3.BGPPeerServiceAdvertisementApplyConfiguration{}
 	case v3.SchemeGroupVersion.WithKind("BGPPeerSpec"):
 		return &projectcalicov3.BGPPeerSpecApplyConfiguration{}
 	case v3.SchemeGroupVersion.WithKind("BlockAffinity"):

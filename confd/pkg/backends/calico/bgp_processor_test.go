@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,8 +30,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
+	"github.com/projectcalico/calico/confd/pkg/backends"
 	"github.com/projectcalico/calico/confd/pkg/backends/types"
 	"github.com/projectcalico/calico/confd/pkg/resource/template"
+	cnet "github.com/projectcalico/calico/libcalico-go/lib/net"
 )
 
 // newTestClient creates a client suitable for testing peer processing functions.
@@ -79,7 +82,7 @@ func TestBuildExportFilter_SameAS(t *testing.T) {
 	c := &client{}
 
 	// Same AS = iBGP — should include LOCAL_PREF conversion and calico_export_to_bgp_peers(true)
-	result := c.buildExportFilter(nil, "64512", "64512", 4, 1024)
+	result := c.buildExportFilter(nil, nil, "64512", "64512", 4, 1024)
 	assert.Contains(t, result, "bgp_local_pref = 2147483647 - krt_metric;")
 	assert.Contains(t, result, "calico_export_to_bgp_peers(true)")
 	assert.Contains(t, result, "reject;")
@@ -89,7 +92,7 @@ func TestBuildExportFilter_DifferentAS_StillLocalPref(t *testing.T) {
 	c := &client{}
 
 	// Different AS = eBGP — still includes LOCAL_PREF conversion
-	result := c.buildExportFilter(nil, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter(nil, nil, "65000", "64512", 4, 1024)
 	assert.Contains(t, result, "bgp_local_pref = 2147483647 - krt_metric")
 	assert.Contains(t, result, "calico_export_to_bgp_peers(false)")
 }
@@ -98,7 +101,7 @@ func TestBuildExportFilter_DifferentAS_NoFilter(t *testing.T) {
 	c := &client{}
 
 	// Different AS with no filter should use default export filter
-	result := c.buildExportFilter(nil, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter(nil, nil, "65000", "64512", 4, 1024)
 	assert.Contains(t, result, "calico_export_to_bgp_peers(false)")
 }
 
@@ -106,8 +109,8 @@ func TestBuildExportFilter_IPv4vsIPv6(t *testing.T) {
 	c := &client{}
 
 	// Test that both IPv4 and IPv6 work
-	resultV4 := c.buildExportFilter(nil, "65000", "64512", 4, 1024)
-	resultV6 := c.buildExportFilter(nil, "65000", "64512", 6, 1024)
+	resultV4 := c.buildExportFilter(nil, nil, "65000", "64512", 4, 1024)
+	resultV6 := c.buildExportFilter(nil, nil, "65000", "64512", 6, 1024)
 
 	// Both should have export filter
 	assert.Contains(t, resultV4, "calico_export_to_bgp_peers")
@@ -118,8 +121,76 @@ func TestBuildExportFilter_EmptyFilters(t *testing.T) {
 	c := &client{}
 
 	// Test with empty filters array
-	result := c.buildExportFilter([]string{}, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{}, nil, "65000", "64512", 4, 1024)
 	assert.Contains(t, result, "calico_export_to_bgp_peers")
+}
+
+func TestBuildExportFilter_RejectCIDRsPrecedeFilters(t *testing.T) {
+	c := &client{}
+
+	result := c.buildExportFilter(nil, []string{"10.96.0.0/12", "203.0.113.0/24"}, "65000", "64512", 4, 1024)
+	assert.Contains(t, result, "if ( net ~ 10.96.0.0/12 ) then { reject; }")
+	assert.Contains(t, result, "if ( net ~ 203.0.113.0/24 ) then { reject; }")
+	assert.Less(t, strings.Index(result, "10.96.0.0/12"), strings.Index(result, "calico_export_to_bgp_peers"))
+}
+
+func TestSuppressedServiceCIDRs(t *testing.T) {
+	config := &types.BirdBGPConfig{
+		ClusterIPs:      []string{"10.96.0.0/12", "fd00:10:96::/112"},
+		ExternalIPs:     []string{"203.0.113.0/24"},
+		LoadBalancerIPs: []string{"198.51.100.0/24", "2001:db8:1::/64"},
+	}
+
+	assert.Nil(t, suppressedServiceCIDRs(nil, config, 4))
+	assert.Nil(t, suppressedServiceCIDRs(&v3.BGPPeerServiceAdvertisement{}, config, 4))
+
+	sa := &v3.BGPPeerServiceAdvertisement{
+		ClusterIPs:      v3.ServiceAdvertisementDisabled,
+		ExternalIPs:     v3.ServiceAdvertisementEnabled,
+		LoadBalancerIPs: v3.ServiceAdvertisementDisabled,
+	}
+	assert.Equal(t, []string{"10.96.0.0/12", "198.51.100.0/24"}, suppressedServiceCIDRs(sa, config, 4))
+	assert.Equal(t, []string{"fd00:10:96::/112", "2001:db8:1::/64"}, suppressedServiceCIDRs(sa, config, 6))
+}
+
+func TestGetBirdBGPConfig_ServiceAdvertisementPerPeer(t *testing.T) {
+	originalNodeName := NodeName
+	NodeName = "test-node"
+	defer func() { NodeName = originalNodeName }()
+
+	scoped, err := json.Marshal(backends.BGPPeer{
+		PeerIP: *cnet.ParseIP("10.0.0.2"),
+		ASNum:  64512,
+		ServiceAdvertisement: &v3.BGPPeerServiceAdvertisement{
+			ClusterIPs: v3.ServiceAdvertisementDisabled,
+		},
+	})
+	require.NoError(t, err)
+	unscoped, err := json.Marshal(backends.BGPPeer{
+		PeerIP: *cnet.ParseIP("10.0.0.3"),
+		ASNum:  64512,
+	})
+	require.NoError(t, err)
+
+	cache := map[string]string{
+		"/calico/bgp/v1/host/test-node/ip_addr_v4": "10.0.0.1",
+		"/calico/bgp/v1/global/as_num":             "64512",
+		"/calico/bgp/v1/global/peer_v4/10.0.0.2":   string(scoped),
+		"/calico/bgp/v1/global/peer_v4/10.0.0.3":   string(unscoped),
+	}
+	c := newTestClient(cache, nil)
+	c.globalBGPConfig.Spec.ServiceClusterIPs = []v3.ServiceClusterIPBlock{{CIDR: "10.96.0.0/12"}}
+
+	config, err := c.GetBirdBGPConfig(4)
+	require.NoError(t, err)
+	require.Len(t, config.Peers, 2)
+
+	byIP := map[string]types.BirdBGPPeer{}
+	for _, p := range config.Peers {
+		byIP[p.IP] = p
+	}
+	assert.Contains(t, byIP["10.0.0.2"].ExportFilter, "if ( net ~ 10.96.0.0/12 ) then { reject; }")
+	assert.NotContains(t, byIP["10.0.0.3"].ExportFilter, "10.96.0.0/12")
 }
 
 func TestGetBirdBGPConfig_ServiceExternalIPs(t *testing.T) {
@@ -2012,7 +2083,7 @@ func TestBuildExportFilter_WithBGPFilter(t *testing.T) {
 
 	c := newTestClient(cache, nil)
 
-	result := c.buildExportFilter([]string{"my-export-filter"}, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{"my-export-filter"}, nil, "65000", "64512", 4, 1024)
 
 	// Should include the filter function call
 	assert.Contains(t, result, "'bgp_my-export-filter_exportFilterV4'();")
@@ -2039,7 +2110,7 @@ func TestBuildExportFilter_IPv6Filter(t *testing.T) {
 
 	c := newTestClient(cache, nil)
 
-	result := c.buildExportFilter([]string{"ipv6-export"}, "65000", "64512", 6, 1024)
+	result := c.buildExportFilter([]string{"ipv6-export"}, nil, "65000", "64512", 6, 1024)
 
 	// Should use V6 suffix
 	assert.Contains(t, result, "'bgp_ipv6-export_exportFilterV6'();")
@@ -2062,7 +2133,7 @@ func TestBuildExportFilter_FilterWithNoExportRules(t *testing.T) {
 
 	c := newTestClient(cache, nil)
 
-	result := c.buildExportFilter([]string{"import-only"}, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{"import-only"}, nil, "65000", "64512", 4, 1024)
 
 	// Should NOT include the filter call since there are no export rules
 	assert.NotContains(t, result, "'bgp_import-only_exportFilterV4'();")
@@ -2166,7 +2237,7 @@ func TestBuildExportFilter_WithPeerType_SameAS(t *testing.T) {
 	c := newTestClient(cache, nil)
 
 	// Same AS → sameAS=true → is_same_as=true
-	result := c.buildExportFilter([]string{"pt-export"}, "64512", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{"pt-export"}, nil, "64512", "64512", 4, 1024)
 	assert.Contains(t, result, "'bgp_pt-export_exportFilterV4'(true);")
 	assert.NotContains(t, result, "'bgp_pt-export_exportFilterV4'();")
 }
@@ -2191,7 +2262,7 @@ func TestBuildExportFilter_WithPeerType_DifferentAS(t *testing.T) {
 	c := newTestClient(cache, nil)
 
 	// Different AS → sameAS=false → is_same_as=false
-	result := c.buildExportFilter([]string{"pt-export"}, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{"pt-export"}, nil, "65000", "64512", 4, 1024)
 	assert.Contains(t, result, "'bgp_pt-export_exportFilterV4'(false);")
 	assert.NotContains(t, result, "'bgp_pt-export_exportFilterV4'();")
 }
@@ -2216,7 +2287,7 @@ func TestBuildExportFilter_WithoutPeerType_NoParam(t *testing.T) {
 	c := newTestClient(cache, nil)
 
 	// No PeerType rules → function called without parameter
-	result := c.buildExportFilter([]string{"no-pt-export"}, "65000", "64512", 4, 1024)
+	result := c.buildExportFilter([]string{"no-pt-export"}, nil, "65000", "64512", 4, 1024)
 	assert.Contains(t, result, "'bgp_no-pt-export_exportFilterV4'();")
 	assert.NotContains(t, result, "'bgp_no-pt-export_exportFilterV4'(true);")
 	assert.NotContains(t, result, "'bgp_no-pt-export_exportFilterV4'(false);")
@@ -2720,7 +2791,7 @@ func TestBuildExportFilter_iBGP_CustomPriority(t *testing.T) {
 	c := &client{}
 
 	// iBGP with custom priority — LOCAL_PREF conversion should still appear
-	result := c.buildExportFilter(nil, "64512", "64512", 4, 2000)
+	result := c.buildExportFilter(nil, nil, "64512", "64512", 4, 2000)
 	assert.Contains(t, result, "bgp_local_pref = 2147483647 - krt_metric;")
 	assert.Contains(t, result, "calico_export_to_bgp_peers(true)")
 }

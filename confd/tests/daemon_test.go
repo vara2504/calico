@@ -443,6 +443,7 @@ func TestDaemonModeRendering(t *testing.T) {
 		{goldenDir: "explicit_peering/global"},
 		{goldenDir: "explicit_peering/selectors", steps: []string{"step2"}},
 		{goldenDir: "explicit_peering/route_reflector"},
+		{goldenDir: "explicit_peering/service_advertisement"},
 		{goldenDir: "bgpfilter/single_filter/global_peer"},
 	}
 

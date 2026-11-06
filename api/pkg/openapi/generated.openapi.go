@@ -43,6 +43,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v3.BGPPassword{}.OpenAPIModelName():                               schema_pkg_apis_projectcalico_v3_BGPPassword(ref),
 		v3.BGPPeer{}.OpenAPIModelName():                                   schema_pkg_apis_projectcalico_v3_BGPPeer(ref),
 		v3.BGPPeerList{}.OpenAPIModelName():                               schema_pkg_apis_projectcalico_v3_BGPPeerList(ref),
+		v3.BGPPeerServiceAdvertisement{}.OpenAPIModelName():               schema_pkg_apis_projectcalico_v3_BGPPeerServiceAdvertisement(ref),
 		v3.BGPPeerSpec{}.OpenAPIModelName():                               schema_pkg_apis_projectcalico_v3_BGPPeerSpec(ref),
 		v3.BPFConntrackTimeouts{}.OpenAPIModelName():                      schema_pkg_apis_projectcalico_v3_BPFConntrackTimeouts(ref),
 		v3.BlockAffinity{}.OpenAPIModelName():                             schema_pkg_apis_projectcalico_v3_BlockAffinity(ref),
@@ -1687,6 +1688,40 @@ func schema_pkg_apis_projectcalico_v3_BGPPeerList(ref common.ReferenceCallback) 
 	}
 }
 
+func schema_pkg_apis_projectcalico_v3_BGPPeerServiceAdvertisement(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BGPPeerServiceAdvertisement controls, per Service IP range type, whether the ranges from the default BGPConfiguration are advertised to a peer.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"clusterIPs": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ClusterIPs controls advertisement of the serviceClusterIPs ranges. [Default: Enabled]",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"externalIPs": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ExternalIPs controls advertisement of the serviceExternalIPs ranges. [Default: Enabled]",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"loadBalancerIPs": {
+						SchemaProps: spec.SchemaProps{
+							Description: "LoadBalancerIPs controls advertisement of the serviceLoadBalancerIPs ranges. [Default: Enabled]",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
 func schema_pkg_apis_projectcalico_v3_BGPPeerSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -1815,6 +1850,12 @@ func schema_pkg_apis_projectcalico_v3_BGPPeerSpec(ref common.ReferenceCallback) 
 							},
 						},
 					},
+					"serviceAdvertisement": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ServiceAdvertisement selects which of the Service IP ranges configured on the default BGPConfiguration are advertised to this peer. Each range type defaults to Enabled. A Disabled range type is never advertised to this peer, even if a BGPFilter on the peer accepts it.",
+							Ref:         ref(v3.BGPPeerServiceAdvertisement{}.OpenAPIModelName()),
+						},
+					},
 					"localWorkloadSelector": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Selector for the local workload that the node should peer with. When this is set, the peerSelector and peerIP fields must be empty, and the ASNumber must not be empty.",
@@ -1833,7 +1874,7 @@ func schema_pkg_apis_projectcalico_v3_BGPPeerSpec(ref common.ReferenceCallback) 
 			},
 		},
 		Dependencies: []string{
-			v3.BGPPassword{}.OpenAPIModelName(), metav1.Duration{}.OpenAPIModelName()},
+			v3.BGPPassword{}.OpenAPIModelName(), v3.BGPPeerServiceAdvertisement{}.OpenAPIModelName(), metav1.Duration{}.OpenAPIModelName()},
 	}
 }
 

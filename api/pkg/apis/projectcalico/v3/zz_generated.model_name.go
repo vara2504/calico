@@ -113,6 +113,11 @@ func (in BGPPeerList) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in BGPPeerServiceAdvertisement) OpenAPIModelName() string {
+	return "com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerServiceAdvertisement"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in BGPPeerSpec) OpenAPIModelName() string {
 	return "com.github.projectcalico.api.pkg.apis.projectcalico.v3.BGPPeerSpec"
 }
